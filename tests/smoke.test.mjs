@@ -16,8 +16,8 @@ test('公開サイトにGit情報がない', () => {
 test('実データファイルがあり件数が十分', () => {
   const read = (name) => JSON.parse(readFileSync(new URL(`../public/data/${name}`, import.meta.url), 'utf8'));
   let facilities = 0;
-  for (let i = 1; i <= 4; i++) facilities += read(`facilities-${i}.json`).rows.length;
-  assert.ok(facilities >= 5000, `facilities=${facilities}`);
+  for (let i = 1; i <= 6; i++) facilities += read(`facilities-${i}.json`).rows.length;
+  assert.ok(facilities >= 6200, `facilities=${facilities}`);
   let points = 0;
   for (let i = 1; i <= 2; i++) points += read(`osm-points-${i}.json`).rows.length;
   assert.ok(points >= 3000, `points=${points}`);
@@ -25,6 +25,11 @@ test('実データファイルがあり件数が十分', () => {
   assert.equal(stats.rows.length, 48);
   assert.match(stats.meta.license, /PDL1\.0/);
   assert.ok(existsSync(new URL('../public/data/summary.json', import.meta.url)));
+  const cities = read('city-stats.json');
+  assert.ok(cities.rows.length >= 1700, `cities=${cities.rows.length}`);
+  assert.match(cities.meta.license, /PDL1\.0/);
+  const trend = read('trend.json');
+  assert.equal(trend.rows.length, 6);
 });
 test('出典・利用条件表示がある', () => {
   assert.match(main, /PDL1\.0/);
