@@ -322,17 +322,47 @@ async function renderStats(): Promise<void> {
   page.append(sortSel, wrap, metaBlock(data.meta));
 }
 
+
+interface CategoryInfo { overview: string; checked: string; source: string; url: string }
+const CATEGORY_INFO: Record<string, CategoryInfo> = {
+  '金属端材': { overview: '製造工程で生じる鉄・非鉄金属の端材や切削くずなど。', checked: '事業活動に伴う金属くずは産業廃棄物の種類の一つとして整理されていること、有価で取引される場合は廃棄物該当性を個別に判断する必要があることを確認。令和5年度の金属くず排出量は約694万トン（環境省調査）。', source: '環境省「産業廃棄物の排出・処理状況等（令和5年度実績）」', url: 'https://www.env.go.jp/content/000301060.pdf' },
+  '木材': { overview: '建設発生木材、木材・木製品製造の端材、廃パレットなど。', checked: '建設リサイクル法の特定建設資材に木材が含まれ、一定規模以上の工事では分別解体と再資源化等が義務付けられることを確認。木くずは業種限定の産業廃棄物でもある。', source: '国土交通省「建設工事に係る資材の再資源化等に関する法律」', url: 'https://www.mlit.go.jp/sogoseisaku/region/recycle/d03project/d0303/page_03030303law3.htm' },
+  'プラスチック': { overview: 'プラスチック製容器包装、製品プラスチック、製造端材など。', checked: 'プラスチック資源循環法（令和4年4月施行）で容器包装だけでなく製品プラスチックも市区町村の分別収集・再商品化の対象に位置付けられたことを確認。事業系の廃プラスチック類は産業廃棄物。', source: '環境省「容器包装リサイクル法とは」', url: 'https://www.env.go.jp/recycle/yoki/a_1_recycle/index.html' },
+  '紙・段ボール': { overview: '段ボール、飲料用紙容器、紙製容器包装、古紙など。', checked: '容器包装リサイクル法の対象に段ボール・飲料用紙容器・紙製容器包装が含まれ、製紙原料等にリサイクルされること、分別ルールは市町村ごとに異なることを確認。', source: '環境省「容器包装リサイクル法とは」', url: 'https://www.env.go.jp/recycle/yoki/a_1_recycle/index.html' },
+  '建設資材': { overview: 'コンクリート塊、アスファルト・コンクリート塊、建設発生木材など。', checked: '特定建設資材はコンクリート、コンクリート及び鉄から成る建設資材、木材、アスファルト・コンクリートの4品目で、一定規模以上の工事では分別解体等と再資源化等が義務付けられることを確認。', source: '国土交通省「建設工事に係る資材の再資源化等に関する法律」', url: 'https://www.mlit.go.jp/sogoseisaku/region/recycle/d03project/d0303/page_03030303law3.htm' },
+  '工業部品': { overview: '機械部品、モーター、基板など再使用・再生利用できる部品。', checked: '資源有効利用促進法は回収した製品からの部品等の再使用（リユース）対策を講じる法律であることを確認。部品単位の公的な回収制度は品目ごとに異なるため、個別確認が必要。', source: '環境省「資源有効利用促進法の概要」', url: 'https://www.env.go.jp/recycle/recycling/recyclable/gaiyo.html' },
+  '包装資材': { overview: '段ボール、紙・プラスチック製容器包装、緩衝材、パレットなど。', checked: '容器包装リサイクル法は消費者が分別排出、市町村が分別収集、事業者が再商品化する役割分担を定めていることを確認。貨物流通に使った木製パレットの木くずは産業廃棄物として整理される。', source: '環境省「容器包装リサイクル法とは」', url: 'https://www.env.go.jp/recycle/yoki/a_1_recycle/index.html' },
+  '農業資材': { overview: '農業用フィルム、肥料袋、育苗箱、農業機械など。', checked: '事業活動に伴う廃プラスチック類・金属くず等は産業廃棄物として適正処理が必要であることを確認。農業用使用済プラスチックの回収方法は地域・団体ごとに異なるため、自治体・JA等の公式案内で個別確認が必要。', source: '環境省「産業廃棄物の排出・処理状況等（令和5年度実績）」', url: 'https://www.env.go.jp/content/000301060.pdf' },
+  '中古設備': { overview: '工作機械、コンプレッサー、冷蔵設備などの中古産業設備。', checked: '資源有効利用促進法が製品の長寿命化や部品の再使用を促進する枠組みであることを確認。設備に油・冷媒・PCB等を含む場合は廃棄物処理法等の規制対象になり得るため、状態確認が必須。', source: '環境省「資源有効利用促進法の概要」', url: 'https://www.env.go.jp/recycle/recycling/recyclable/gaiyo.html' },
+  '余剰在庫': { overview: '未使用の資材・部品・製品在庫の再利用。', checked: 'リユースは「有用なものを製品としてそのまま使用すること」で、3Rの中でリデュースに次いで優先順位が高いことを確認。廃棄物に該当するかは有価性・性状等で個別判断される。', source: '環境省「リユースの今がわかる本」', url: 'https://www.env.go.jp/content/900532849.pdf' },
+  '製造副産物': { overview: 'スラグ、石炭灰、工程端材などの副産物。', checked: '資源有効利用促進法には副産物の発生抑制とリサイクルを促進する副産物対策があり、指定副産物として電気業の石炭灰、建設業の土砂・コンクリート塊等が位置付けられていることを確認。', source: '環境省「資源有効利用促進法の概要」', url: 'https://www.env.go.jp/recycle/recycling/recyclable/gaiyo.html' },
+  '家具': { overview: '机・いす・棚などの家具のリユース。', checked: '金属製家具（収納家具・棚・事務用机・回転いす）は資源有効利用促進法の指定省資源化製品・指定再利用促進製品に含まれることを確認。自治体のリユース事業でも家具は取扱対象として挙げられている。', source: '環境省「資源有効利用促進法の概要」', url: 'https://www.env.go.jp/recycle/recycling/recyclable/gaiyo.html' },
+  '家電': { overview: 'エアコン、テレビ、冷蔵庫・冷凍庫、洗濯機・衣類乾燥機など。', checked: '家電リサイクル法の対象は家庭用エアコン、テレビ、電気冷蔵庫・電気冷凍庫、電気洗濯機・衣類乾燥機の4品目で、小売業者の引取りと製造業者等の再商品化が義務付けられ、排出者は収集運搬・リサイクル料金を負担することを確認。', source: '環境省「家電リサイクル法の概要」', url: 'https://www.env.go.jp/recycle/kaden/gaiyo.html' },
+  'パソコン・周辺機器': { overview: 'パソコン、ディスプレイ、プリンター、記憶装置など。', checked: 'パソコンは資源有効利用促進法の指定再資源化製品で、製造・輸入事業者による自主回収・再資源化が求められること、小型家電リサイクル法の対象28品目にもパソコン・プリンター・ディスプレイ等が含まれることを確認。', source: '環境省「資源有効利用促進法の概要」', url: 'https://www.env.go.jp/recycle/recycling/recyclable/gaiyo.html' },
+  '衣類': { overview: '衣類・服飾品のリユースと繊維リサイクル。', checked: '環境省のリユース事例で衣類は地域リユースやリユースショップの主な取扱品目として挙げられていることを確認。事業活動に伴う繊維くずは業種限定の産業廃棄物に該当する場合がある。', source: '環境省「リユースの今がわかる本」', url: 'https://www.env.go.jp/content/900532849.pdf' },
+  '書籍': { overview: '書籍・雑誌のリユースと古紙リサイクル。', checked: '環境省のリユース事例で書籍は地域リユース・宅配買取等の主な品目として挙げられていることを確認。再利用できない紙は古紙として製紙原料等に回る（容器包装の紙類とは区分が異なる）。', source: '環境省「リユースの今がわかる本」', url: 'https://www.env.go.jp/content/900532849.pdf' },
+  '食品関連': { overview: '食品廃棄物、食品循環資源、未利用食品など。', checked: '食品リサイクル法は食品関連事業者に発生抑制と飼料・肥料等への再生利用を促進し、年間100トン以上の多量発生事業者には定期報告義務があること、発生抑制が最優先であることを確認。', source: '農林水産省「食品リサイクル法の位置づけ」', url: 'https://www.maff.go.jp/j/shokusan/recycle/syoku_loss/attach/pdf/161227_4-221.pdf' },
+  'その他再利用可能な製品': { overview: '上記以外の再使用・再生利用できる製品・資材。', checked: '循環型社会ではリデュース、リユース、リサイクルの順に優先し、廃棄物該当性や必要な許可は品目・性状・取引形態で個別に判断されることを確認。危険物・有害物質を含むものは本サイトの流通対象から制限する。', source: '環境省「資源有効利用促進法の概要」', url: 'https://www.env.go.jp/recycle/recycling/recyclable/gaiyo.html' },
+};
+
 function renderCategories(): void {
   const page = el('section', '');
   page.append(el('h1', '', '資源分類一覧'), notice());
   const grid = el('div', 'card-grid');
   for (const category of CATEGORIES) {
+    const info = CATEGORY_INFO[category];
     const card = el('article', 'card');
     const link = el('a', 'button secondary', '回収拠点を探す');
     link.href = '#/points';
-    card.append(el('h3', '', category),
-      el('p', '', '安全性や法令上の制限がある製品は、登録・流通対象を制限します。'),
-      link);
+    card.append(el('h3', '', category));
+    if (info) {
+      const src = el('a', '', info.source);
+      src.href = info.url; src.target = '_blank'; src.rel = 'noopener noreferrer';
+      const meta = el('p', 'meta', '出典：');
+      meta.append(src, document.createTextNode('／確認日：2026-12-20／確認状態：公式情報で確認'));
+      card.append(el('p', '', `概要：${info.overview}`), el('p', '', `確認した内容：${info.checked}`), meta);
+    }
+    card.append(link);
     grid.append(card);
   }
   page.append(grid);
