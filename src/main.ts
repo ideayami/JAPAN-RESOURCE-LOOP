@@ -13,7 +13,8 @@ interface Meta { source: string; sourceUrl: string; license: string; fetchedAt: 
 type Row = Array<string | number | null>;
 interface DataFile { meta: Meta; fields: string[]; rows: Row[] }
 interface PrefStat { pref: string; population: number | null; totalWasteT: number | null; perCapitaG: number | null; directRecycleT: number | null; recycleRate: number | null; recycleRateExGroup: number | null; finalDisposalT: number | null }
-interface Summary { facilityCounts: Record<string, number>; facilityTotal: number; osmTotal: number; osmNamed: number; statsRows: number; fetchedAt: string; cityTotal?: number; trendYears?: number; industrialKt?: number; industrialKinds?: number }
+interface Summary { facilityCounts: Record<string, number>; facilityTotal: number; osmTotal: number; osmNamed: number; statsRows: number; fetchedAt: string; cityTotal?: number; trendYears?: number; industrialKt?: number; industrialKinds?: number; applianceTotalK?: number; packagingCollectedT?: number }
+interface Recycle { applianceMeta: Meta; applianceTotalK: number; applianceItems: Row[]; applianceTrend: Row[]; appliancePref: Row[]; appliancePrefTotal: Row; packagingMeta: Meta; packaging: Row[]; packagingTotal: number[] }
 interface Entry { kind: string; title: string; category: string; quantity: string; pref?: string }
 interface Industrial { meta: Meta; totalKt: number; prevTotalKt: number; flow: Record<string, number>; kinds: Row[]; industries: Row[] }
 
@@ -54,6 +55,7 @@ app.innerHTML = `
         <a href="#/stats">都道府県統計</a>
         <a href="#/cities">市区町村統計</a>
         <a href="#/industrial">産業廃棄物</a>
+        <a href="#/recycle">家電・容器包装</a>
         <a href="#/analysis">分析</a>
         <a href="#/categories">資源分類</a>
         <a href="#/register">資源登録</a>
@@ -125,6 +127,7 @@ async function renderHome(): Promise<void> {
     ['都道府県統計', 'リサイクル率・1人1日排出量の一覧と全国推移', '#/stats'],
     ['市区町村統計', '全国市区町村の排出量・リサイクル率を検索', '#/cities'],
     ['産業廃棄物統計', '種類別19品目・業種別の排出量と処理状況（令和5年度）', '#/industrial'],
+    ['家電・容器包装リサイクル実績', '家電4品目の引取・再商品化と容器包装の分別収集（環境省公表）', '#/recycle'],
     ['分析ダッシュボード', '都道府県・市区町村ランキングと推移の変化（公表値から算出）', '#/analysis'],
     ['資源分類一覧', '余剰資材・リユース品目', '#/categories'],
     ['資源登録・マッチング補助', '提供・需要を登録し同分類の候補を表示（このブラウザ内）', '#/register'],
@@ -149,6 +152,8 @@ async function renderHome(): Promise<void> {
       ['47', '都道府県の廃棄物・リサイクル統計'],
       [fmt(s.cityTotal ?? null), '市区町村等の廃棄物・リサイクル統計（令和6年度）'],
       [`${fmt(s.industrialKt ?? null)}千t`, '産業廃棄物 総排出量（令和5年度・推計）'],
+      [`${fmt(s.applianceTotalK ?? null)}千台`, '廃家電4品目の引取台数（令和6年度・暫定集計）'],
+      [`${fmt(s.packagingCollectedT ?? null)}t`, '容器包装の分別収集量（令和5年度）'],
       [s.fetchedAt, 'データ取得日'],
     ];
     for (const [value, label] of items) {
@@ -453,6 +458,86 @@ async function renderIndustrial(): Promise<void> {
   page.append(metaBlock(data.meta));
 }
 
+function csvButton(label: string, filename: string, headers: string[], rows: Row[], meta: Meta): HTMLButtonElement {
+  const btn = el('button', 'button secondary', label);
+  btn.type = 'button';
+  btn.addEventListener('click', () => {
+    const esc = (v: string | number | null) => `"${String(v ?? '').replaceAll('"', '""')}"`;
+    const lines = [
+      `# 出典：${meta.source}`,
+      `# 出典URL：${meta.sourceUrl}`,
+      `# 利用条件：${meta.license}／対象期間：${meta.period}／取得日：${meta.fetchedAt}`,
+      headers.map(esc).join(','),
+      ...rows.map((r) => r.map(esc).join(',')),
+    ];
+    const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+    const a = el('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  });
+  return btn;
+}
+
+async function renderRecycle(): Promise<void> {
+  const page = el('section', '');
+  page.append(el('h1', '', '家電・容器包装リサイクル実績（環境省公表）'), notice(),
+    el('p', '', '家電リサイクル法に基づく廃家電4品目の引取・再商品化実績（令和6年度）と、容器包装リサイクル法に基づく市町村の分別収集実績（令和5年度）です。いずれも公表値であり、個別の事業者の許可や処理の可否を示すものではありません。'));
+  const wait = loading(page);
+  root.replaceChildren(page);
+  let data: Recycle;
+  try { data = await loadJson<Recycle>('data/recycle.json'); } catch (err) { wait.remove(); loadError(page, err); return; }
+  wait.remove();
+  page.append(el('h2', '', '廃家電4品目の引取・再商品化（令和6年度）'),
+    el('p', 'meta', `指定引取場所での引取は合計${fmt(data.applianceTotalK)}千台（約1,458万台、前年度比約0.9％増）です。再商品化率は全品目で法定基準を上回っています（公表値）。`));
+  page.append(simpleTable(
+    ['品目', '引取台数（千台）', '再商品化等処理台数（千台）', '処理重量（t）', '再商品化重量（t）', '再商品化率（％）', '法定基準（％）'],
+    data.applianceItems));
+  page.append(csvButton('家電実績を出典付きCSVで保存', 'appliance-recycle-r6.csv',
+    ['品目', '引取台数（千台）', '再商品化等処理台数（千台）', '処理重量（t）', '再商品化重量（t）', '再商品化率（％）', '法定基準（％）'],
+    data.applianceItems, data.applianceMeta));
+  page.append(el('h2', '', '引取台数の推移（万台）'));
+  page.append(simpleTable(
+    ['年度', 'エアコン', 'ブラウン管式テレビ', '液晶・プラズマ式テレビ', '電気冷蔵庫・電気冷凍庫', '電気洗濯機・衣類乾燥機', '合計'],
+    data.applianceTrend));
+  page.append(el('h2', '', '都道府県別 引取実績（令和6年度・単位：100台）'),
+    el('p', 'meta', '当該都道府県内の指定引取場所での引取台数です。その都道府県からの排出台数ではありません。速報のため台数は変動する可能性があります。'));
+  const controls = el('div', 'row');
+  const search = el('input', 'input');
+  search.placeholder = '都道府県名で検索';
+  search.setAttribute('aria-label', '都道府県名で検索');
+  const sortSel = selectInput('並び順', ['合計の多い順', 'エアコンの多い順'], '並び順：都道府県順');
+  controls.append(search, sortSel);
+  const prefWrap = el('div');
+  const drawPref = () => {
+    const q = search.value.trim();
+    let rows = data.appliancePref.filter((r) => String(r[0]).includes(q));
+    if (sortSel.value === '合計の多い順') rows = [...rows].sort((a, b) => Number(b[1]) - Number(a[1]));
+    else if (sortSel.value === 'エアコンの多い順') rows = [...rows].sort((a, b) => Number(b[2]) - Number(a[2]));
+    prefWrap.replaceChildren(simpleTable(
+      ['都道府県', '合計', 'エアコン', 'テレビ計', 'うちブラウン管式', 'うち液晶・有機EL・プラズマ式', '冷蔵庫・冷凍庫', '洗濯機・衣類乾燥機'],
+      [...rows, data.appliancePrefTotal]));
+  };
+  search.addEventListener('input', drawPref);
+  sortSel.addEventListener('input', drawPref);
+  drawPref();
+  page.append(controls, prefWrap,
+    csvButton('都道府県別引取実績を出典付きCSVで保存', 'appliance-pref-r6.csv',
+      ['都道府県', '合計（100台）', 'エアコン（100台）', 'テレビ計（100台）', 'うちブラウン管式（100台）', 'うち液晶・有機EL・プラズマ式（100台）', '冷蔵庫・冷凍庫（100台）', '洗濯機・衣類乾燥機（100台）'],
+      [...data.appliancePref, data.appliancePrefTotal], data.applianceMeta),
+    metaBlock(data.applianceMeta));
+  page.append(el('h2', '', '容器包装の分別収集実績（令和5年度）'),
+    el('p', 'meta', `分別収集量の合計は${fmt(data.packagingTotal[1])}t、再商品化事業者他への引渡量は${fmt(data.packagingTotal[2])}tです（公表値）。品目により実施市町村数・人口カバー率に差があります。`));
+  page.append(simpleTable(
+    ['品目', '分別収集見込量（t）', '分別収集量（t）', '引渡量（t）', '実施市町村数', '実施率（％）', '人口カバー率（％）'],
+    data.packaging));
+  page.append(csvButton('容器包装実績を出典付きCSVで保存', 'packaging-recycle-r5.csv',
+    ['品目', '分別収集見込量（t）', '分別収集量（t）', '引渡量（t）', '実施市町村数', '実施率（％）', '人口カバー率（％）'],
+    data.packaging, data.packagingMeta),
+    metaBlock(data.packagingMeta));
+}
+
 async function renderAnalysis(): Promise<void> {
   const page = el('section', '');
   page.append(el('h1', '', '分析ダッシュボード（公表値から算出）'), notice(),
@@ -665,6 +750,8 @@ const SOURCES = [
   { name: '環境省 一般廃棄物処理実態調査結果（令和6年度）', url: 'https://www.env.go.jp/recycle/waste_tech/ippan/r6/index.html', note: '施設別整備状況（資源化等・リユース/リペア・粗大ごみ・焼却・保管・最終処分場・ごみ燃料化・その他の施設・し尿処理・コミュニティプラント）、都道府県別・市区町村別ごみ処理概要、令和元年度〜令和6年度の全国推移を取り込んでいます。利用条件：公共データ利用規約（第1.0版）PDL1.0。出典記載と加工表示のうえ利用しています。' },
   { name: 'OpenStreetMap', url: 'https://www.openstreetmap.org/copyright', note: 'リサイクル拠点・廃棄物中継施設・スクラップヤードを取り込んでいます。利用条件：ODbL（© OpenStreetMap contributors）。都道府県判定にはNatural Earth（パブリックドメイン）の県境を使っています。' },
   { name: '環境省 産業廃棄物の排出・処理状況等（令和5年度実績）', url: 'https://www.env.go.jp/content/000301060.pdf', note: '種類別19品目・業種別排出量と処理状況（再生利用・減量化・最終処分）を取り込んでいます。利用条件：公共データ利用規約（第1.0版）PDL1.0。都道府県報告を産業活動指標で補正した推計値です。報道発表ページの汚泥量表記とPDF表が異なるため、合計と一致するPDF表の値を採用しています。産業廃棄物の許可業者かどうかは各都道府県・政令市の公表情報で個別に確認してください（本サイトでは許可未確認の事業者を許可業者として表示しません）。' },
+  { name: '環境省 令和6年度における家電リサイクル実績について', url: 'https://www.env.go.jp/content/000370092.pdf', note: '廃家電4品目の引取台数（合計約1,458万台・暫定集計）、品目別の再商品化率と法定基準、令和2〜6年度の推移、都道府県別引取実績（47都道府県・単位100台）を取り込んでいます。利用条件：公共データ利用規約（第1.0版）PDL1.0。都道府県別は指定引取場所の所在地ベースで、排出地ベースではありません。' },
+  { name: '環境省 令和5年度容器包装リサイクル法に基づく市町村の分別収集等の実績について', url: 'https://www.env.go.jp/press/press_04638.html', note: 'ガラス製容器・紙製容器包装・ペットボトル・プラスチック製容器包装など10品目の分別収集量・引渡量・実施市町村数・人口カバー率を取り込んでいます。利用条件：公共データ利用規約（第1.0版）PDL1.0。市町村独自処理量を含みます。' },
   { name: '経済産業省', url: 'https://www.meti.go.jp/', note: '資源循環・産業関連統計（公式リンクのみ。取り込みは利用条件確認後に段階実装）' },
   { name: '国土交通省', url: 'https://www.mlit.go.jp/', note: '建設副産物・建設リサイクル情報（公式リンクのみ）' },
   { name: 'e-Stat', url: 'https://www.e-stat.go.jp/', note: '公的統計（公式リンクのみ）' },
@@ -706,6 +793,7 @@ function route(): void {
   else if (path.startsWith('#/stats')) void renderStats();
   else if (path.startsWith('#/cities')) void renderCities();
   else if (path.startsWith('#/industrial')) void renderIndustrial();
+  else if (path.startsWith('#/recycle')) void renderRecycle();
   else if (path.startsWith('#/analysis')) void renderAnalysis();
   else if (path.startsWith('#/categories')) renderCategories();
   else if (path.startsWith('#/register')) renderRegister();

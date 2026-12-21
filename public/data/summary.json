@@ -20,5 +20,8 @@
  "trendYears": 6,
  "industrialKt": 367250,
  "industrialKinds": 19,
- "industrialFetchedAt": "2026-12-21"
+ "industrialFetchedAt": "2026-12-21",
+ "applianceTotalK": 14583,
+ "packagingCollectedT": 2691840,
+ "recycleFetchedAt": "2026-12-21"
 }

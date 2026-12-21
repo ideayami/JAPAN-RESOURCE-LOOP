@@ -46,6 +46,19 @@ test('分析とマッチング補助がある', () => {
   assert.match(main, /マッチング候補/);
   assert.match(main, /同一都道府県/);
 });
+test('家電・容器包装リサイクル実績データがある', () => {
+  const rec = JSON.parse(readFileSync(new URL('../public/data/recycle.json', import.meta.url), 'utf8'));
+  assert.equal(rec.applianceItems.length, 5);
+  assert.equal(rec.applianceTrend.length, 5);
+  assert.equal(rec.appliancePref.length, 47);
+  assert.equal(rec.packaging.length, 10);
+  assert.equal(rec.packaging.reduce((a, r) => a + r[2], 0), rec.packagingTotal[1]);
+  assert.match(rec.applianceMeta.license, /PDL1\.0/);
+  assert.match(rec.packagingMeta.license, /PDL1\.0/);
+  assert.match(main, /家電・容器包装リサイクル実績/);
+  assert.match(main, /出典付きCSV/);
+  assert.match(main, /排出台数ではありません/);
+});
 test('出典・利用条件表示がある', () => {
   assert.match(main, /PDL1\.0/);
   assert.match(main, /ODbL/);
