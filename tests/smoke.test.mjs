@@ -31,6 +31,21 @@ test('実データファイルがあり件数が十分', () => {
   const trend = read('trend.json');
   assert.equal(trend.rows.length, 6);
 });
+test('産業廃棄物データがあり合計と一致する', () => {
+  const ind = JSON.parse(readFileSync(new URL('../public/data/industrial.json', import.meta.url), 'utf8'));
+  assert.equal(ind.kinds.length, 19);
+  assert.ok(ind.industries.length >= 40);
+  assert.equal(ind.kinds.reduce((a, r) => a + r[1], 0), ind.totalKt);
+  assert.match(ind.meta.license, /PDL1\.0/);
+  assert.match(main, /産業廃棄物/);
+  assert.match(main, /推計値/);
+});
+test('分析とマッチング補助がある', () => {
+  assert.match(main, /分析ダッシュボード/);
+  assert.match(main, /算出/);
+  assert.match(main, /マッチング候補/);
+  assert.match(main, /同一都道府県/);
+});
 test('出典・利用条件表示がある', () => {
   assert.match(main, /PDL1\.0/);
   assert.match(main, /ODbL/);
