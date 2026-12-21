@@ -13,8 +13,9 @@ interface Meta { source: string; sourceUrl: string; license: string; fetchedAt: 
 type Row = Array<string | number | null>;
 interface DataFile { meta: Meta; fields: string[]; rows: Row[] }
 interface PrefStat { pref: string; population: number | null; totalWasteT: number | null; perCapitaG: number | null; directRecycleT: number | null; recycleRate: number | null; recycleRateExGroup: number | null; finalDisposalT: number | null }
-interface Summary { facilityCounts: Record<string, number>; facilityTotal: number; osmTotal: number; osmNamed: number; statsRows: number; fetchedAt: string; cityTotal?: number; trendYears?: number }
-interface Entry { kind: string; title: string; category: string; quantity: string }
+interface Summary { facilityCounts: Record<string, number>; facilityTotal: number; osmTotal: number; osmNamed: number; statsRows: number; fetchedAt: string; cityTotal?: number; trendYears?: number; industrialKt?: number; industrialKinds?: number }
+interface Entry { kind: string; title: string; category: string; quantity: string; pref?: string }
+interface Industrial { meta: Meta; totalKt: number; prevTotalKt: number; flow: Record<string, number>; kinds: Row[]; industries: Row[] }
 
 const cache = new Map<string, Promise<unknown>>();
 function loadJson<T>(path: string): Promise<T> {
@@ -52,6 +53,8 @@ app.innerHTML = `
         <a href="#/points">回収拠点</a>
         <a href="#/stats">都道府県統計</a>
         <a href="#/cities">市区町村統計</a>
+        <a href="#/industrial">産業廃棄物</a>
+        <a href="#/analysis">分析</a>
         <a href="#/categories">資源分類</a>
         <a href="#/register">資源登録</a>
         <a href="#/regions">地域別</a>
@@ -121,8 +124,10 @@ async function renderHome(): Promise<void> {
     ['回収拠点', 'OpenStreetMapのリサイクル拠点を検索', '#/points'],
     ['都道府県統計', 'リサイクル率・1人1日排出量の一覧と全国推移', '#/stats'],
     ['市区町村統計', '全国市区町村の排出量・リサイクル率を検索', '#/cities'],
+    ['産業廃棄物統計', '種類別19品目・業種別の排出量と処理状況（令和5年度）', '#/industrial'],
+    ['分析ダッシュボード', '都道府県・市区町村ランキングと推移の変化（公表値から算出）', '#/analysis'],
     ['資源分類一覧', '余剰資材・リユース品目', '#/categories'],
-    ['資源登録', '提供・需要を登録（このブラウザ内）', '#/register'],
+    ['資源登録・マッチング補助', '提供・需要を登録し同分類の候補を表示（このブラウザ内）', '#/register'],
     ['地域別資源循環情報', '47都道府県の施設数と統計', '#/regions'],
     ['データソース', '公的情報源と利用条件', '#/sources'],
     ['運用方針', '法令・安全と無料運用', '#/about'],
@@ -143,6 +148,7 @@ async function renderHome(): Promise<void> {
       [fmt(s.osmTotal), '回収拠点（OpenStreetMap）'],
       ['47', '都道府県の廃棄物・リサイクル統計'],
       [fmt(s.cityTotal ?? null), '市区町村等の廃棄物・リサイクル統計（令和6年度）'],
+      [`${fmt(s.industrialKt ?? null)}千t`, '産業廃棄物 総排出量（令和5年度・推計）'],
       [s.fetchedAt, 'データ取得日'],
     ];
     for (const [value, label] of items) {
@@ -390,6 +396,113 @@ async function renderCities(): Promise<void> {
   page.append(controls, count, wrap, metaBlock(data.meta));
 }
 
+const pctChange = (now: number, prev: number): string =>
+  prev ? `${now >= prev ? '+' : ''}${((now - prev) / prev * 100).toFixed(1)}％（算出）` : '未取得';
+
+function simpleTable(headers: string[], rows: Array<Array<string | number | null>>): HTMLElement {
+  const wrap = el('div', 'table-wrap');
+  const table = el('table', 'data-table');
+  const thead = el('thead'); const hr = el('tr');
+  for (const h of headers) hr.append(el('th', '', h));
+  thead.append(hr);
+  const tbody = el('tbody');
+  for (const r of rows) {
+    const tr = el('tr');
+    r.forEach((v, i) => tr.append(el('td', '', i === 0 ? String(v ?? '未取得') : fmt(v))));
+    tbody.append(tr);
+  }
+  table.append(thead, tbody);
+  wrap.append(table);
+  return wrap;
+}
+
+async function renderIndustrial(): Promise<void> {
+  const page = el('section', '');
+  page.append(el('h1', '', '産業廃棄物の排出・処理状況（令和5年度）'), notice(),
+    el('p', '', '環境省「産業廃棄物の排出・処理状況等（令和5年度実績）」の公表値です。都道府県報告を基に産業活動指標で補正した推計値であり、実測の全量ではありません。産業廃棄物の許可業者一覧ではなく、許可の有無は各都道府県・政令市の公表情報で個別に確認してください。'));
+  const wait = loading(page);
+  root.replaceChildren(page);
+  let data: Industrial;
+  try { data = await loadJson<Industrial>('data/industrial.json'); } catch (err) { wait.remove(); loadError(page, err); return; }
+  wait.remove();
+  const f = data.flow;
+  const stats = el('div', 'card-grid');
+  const items: Array<[string, string]> = [
+    [`${fmt(data.totalKt)}千t`, `総排出量（前年度比 ${pctChange(data.totalKt, data.prevTotalKt)}）`],
+    [`${fmt(f.recycleKt)}千t`, `再生利用量（${fmt(f.recycleRate)}％）`],
+    [`${fmt(f.reductionKt)}千t`, `減量化量（${fmt(f.reductionRate)}％）`],
+    [`${fmt(f.finalKt)}千t`, `最終処分量（${fmt(f.finalRate)}％）`],
+    [`${fmt(f.intermediateKt)}千t`, '中間処理量'],
+    [`${fmt(f.directRecycleKt)}千t`, '直接再生利用量'],
+  ];
+  for (const [value, label] of items) {
+    const card = el('article', 'card stat-card');
+    card.append(el('p', 'stat-value', value), el('p', 'stat-label', label));
+    stats.append(card);
+  }
+  page.append(stats,
+    el('h2', '', '種類別排出量（19種類・排出量の多い順）'),
+    el('p', 'meta', '割合は公表値、前年度比は公表値から算出した参考値です。汚泥・動物のふん尿・がれき類の上位3種類で全体の約8割を占めます。'));
+  const kinds = [...data.kinds].sort((a, b) => Number(b[1]) - Number(a[1]));
+  page.append(simpleTable(['種類', '令和5年度（千t）', '割合（％）', '令和4年度（千t）', '前年度比'],
+    kinds.map((r) => [String(r[0]), Number(r[1]), Number(r[2]), Number(r[3]), pctChange(Number(r[1]), Number(r[3]))])));
+  page.append(el('h2', '', '業種別排出量（製造業は内訳付き）'),
+    el('p', 'meta', '「└」は製造業の内訳です。内訳と製造業計を二重に合計しないでください。'));
+  page.append(simpleTable(['業種', '令和5年度（千t）', '割合（％）', '令和4年度（千t）', '前年度比'],
+    data.industries.map((r) => [`${Number(r[5]) === 1 ? '└ ' : ''}${String(r[0])}`, Number(r[1]), Number(r[2]), Number(r[3]), pctChange(Number(r[1]), Number(r[3]))])));
+  page.append(metaBlock(data.meta));
+}
+
+async function renderAnalysis(): Promise<void> {
+  const page = el('section', '');
+  page.append(el('h1', '', '分析ダッシュボード（公表値から算出）'), notice(),
+    el('p', '', '掲載済みの公表データ（環境省・令和6年度）から算出したランキングと変化です。算出値は公式発表そのものではなく、地域の優劣や施策の効果を断定するものではありません。リサイクル率Rは集団回収量を含み、R′は集団回収量等を除いた値です。'));
+  const wait = loading(page);
+  root.replaceChildren(page);
+  let pref: { meta: Meta; rows: PrefStat[] };
+  let cities: DataFile;
+  let trend: DataFile;
+  let summary: Summary;
+  try {
+    [pref, cities, trend, summary] = await Promise.all([
+      loadJson<{ meta: Meta; rows: PrefStat[] }>('data/pref-stats.json'),
+      loadJson<DataFile>('data/city-stats.json'),
+      loadJson<DataFile>('data/trend.json'),
+      loadJson<Summary>('data/summary.json'),
+    ]);
+  } catch (err) { wait.remove(); loadError(page, err); return; }
+  wait.remove();
+  const prefs = pref.rows.filter((r) => r.pref !== '全国');
+  const topRate = [...prefs].sort((a, b) => (b.recycleRate ?? -1) - (a.recycleRate ?? -1)).slice(0, 10);
+  const lowPerCapita = [...prefs].sort((a, b) => (a.perCapitaG ?? 1e9) - (b.perCapitaG ?? 1e9)).slice(0, 10);
+  page.append(el('h2', '', '都道府県リサイクル率R 上位10（令和6年度）'),
+    simpleTable(['都道府県', 'リサイクル率R（％）', 'リサイクル率R′（％）', '1人1日排出量（g）'],
+      topRate.map((r) => [r.pref, r.recycleRate, r.recycleRateExGroup, r.perCapitaG])),
+    el('h2', '', '都道府県 1人1日排出量の少ない順 上位10（令和6年度）'),
+    simpleTable(['都道府県', '1人1日排出量（g）', 'リサイクル率R（％）', 'ごみ総排出量（t）'],
+      lowPerCapita.map((r) => [r.pref, r.perCapitaG, r.recycleRate, r.totalWasteT])));
+  const bigCities = cities.rows.filter((r) => Number(r[3] ?? 0) >= 100000 && r[8] !== null);
+  const cityTop = [...bigCities].sort((a, b) => Number(b[8]) - Number(a[8])).slice(0, 10);
+  page.append(el('h2', '', '市区町村リサイクル率R 上位10（人口10万人以上・令和6年度）'),
+    el('p', 'meta', `対象は人口10万人以上の${fmt(bigCities.length)}市区町村等です。集団回収の扱いでRとR′の差が大きい自治体があるため、両方を表示します。`),
+    simpleTable(['市区町村等', '都道府県', '人口（人）', 'リサイクル率R（％）', 'リサイクル率R′（％）'],
+      cityTop.map((r) => [String(r[2]), String(r[0]), Number(r[3]), Number(r[8]), Number(r[9])])));
+  const first = trend.rows[0]!; const last = trend.rows[trend.rows.length - 1]!;
+  page.append(el('h2', '', `全国推移の変化（${String(first[0])}→${String(last[0])}・算出）`),
+    simpleTable(['指標', String(first[0]), String(last[0]), '変化'],
+      [
+        ['ごみ総排出量（t）', Number(first[2]), Number(last[2]), pctChange(Number(last[2]), Number(first[2]))],
+        ['1人1日排出量（g）', Number(first[3]), Number(last[3]), pctChange(Number(last[3]), Number(first[3]))],
+        ['リサイクル率R（％）', Number(first[4]), Number(last[4]), `${(Number(last[4]) - Number(first[4])).toFixed(1)}ポイント（算出）`],
+        ['最終処分量（t）', Number(first[6]), Number(last[6]), pctChange(Number(last[6]), Number(first[6]))],
+      ]),
+    el('h2', '', '公表施設の種別構成（令和6年度）'),
+    simpleTable(['施設種別', '件数', '構成比（算出）'],
+      FACILITY_TYPES.map((t) => [t, summary.facilityCounts[t] ?? 0,
+        `${((summary.facilityCounts[t] ?? 0) / summary.facilityTotal * 100).toFixed(1)}％`])),
+    metaBlock(pref.meta));
+}
+
 interface CategoryInfo { overview: string; checked: string; source: string; url: string }
 const CATEGORY_INFO: Record<string, CategoryInfo> = {
   '金属端材': { overview: '製造工程で生じる鉄・非鉄金属の端材や切削くずなど。', checked: '事業活動に伴う金属くずは産業廃棄物の種類の一つとして整理されていること、有価で取引される場合は廃棄物該当性を個別に判断する必要があることを確認。令和5年度の金属くず排出量は約694万トン（環境省調査）。', source: '環境省「産業廃棄物の排出・処理状況等（令和5年度実績）」', url: 'https://www.env.go.jp/content/000301060.pdf' },
@@ -438,11 +551,13 @@ function renderCategories(): void {
 
 function renderRegister(): void {
   const page = el('section', '');
-  page.append(el('h1', '', '資源提供・需要登録'), notice(),
-    el('p', '', '登録内容はこのブラウザ内にのみ保存され、公開されません。初期段階ではサイト内決済や配送手配は行わず、当事者間の問い合わせ・調整を支援する設計です。有害物質・危険物は登録しないでください。'));
+  page.append(el('h1', '', '資源提供・需要登録・マッチング補助'), notice(),
+    el('p', '', '登録内容はこのブラウザ内にのみ保存され、公開されません。初期段階ではサイト内決済や配送手配は行わず、当事者間の問い合わせ・調整を支援する設計です。有害物質・危険物は登録しないでください。'),
+    el('p', '', 'マッチング補助は、このブラウザ内の登録同士で「同じ分類の提供×需要」を並べるだけの参考表示です。廃棄物と有価物の区分、必要な許可、取引の可否を判定するものではありません。'));
   const key = 'japan-resource-loop:entries';
   let items = loadEntries();
   const card = el('div', 'card');
+  const matchCard = el('div', 'card');
   const draw = () => {
     card.replaceChildren();
     if (!items.length) card.append(el('p', '', '登録はまだありません。'));
@@ -456,9 +571,29 @@ function renderRegister(): void {
         localStorage.setItem(key, JSON.stringify(items));
         draw();
       });
-      row.append(el('span', '', `${item.kind}：${item.title}／分類：${item.category}／数量：${item.quantity || '未入力'}`), del);
+      const label = el('span', '', `${item.kind}：${item.title}／分類：${item.category}／数量：${item.quantity || '未入力'}／地域：${item.pref || '未入力'}`);
+      row.append(label, del);
+      if (item.pref) {
+        const fac = el('a', 'button secondary', '同県の施設');
+        fac.href = `#/facilities?pref=${encodeURIComponent(item.pref)}`;
+        row.append(fac);
+      }
       card.append(row);
     }
+    matchCard.replaceChildren(el('h2', '', 'マッチング候補（同分類の提供×需要）'));
+    const offers = items.filter((x) => x.kind === '提供');
+    const needs = items.filter((x) => x.kind === '需要');
+    let pairs = 0;
+    for (const offer of offers) {
+      for (const need of needs) {
+        if (offer.category !== need.category) continue;
+        pairs += 1;
+        const samePref = offer.pref && need.pref && offer.pref === need.pref;
+        matchCard.append(el('p', '', `候補：提供「${offer.title}」（${offer.pref || '地域未入力'}・${offer.quantity || '数量未入力'}）× 需要「${need.title}」（${need.pref || '地域未入力'}・${need.quantity || '数量未入力'}）／分類：${offer.category}${samePref ? '／同一都道府県' : ''}`));
+      }
+    }
+    if (!pairs) matchCard.append(el('p', '', '候補はまだありません。同じ分類で提供と需要を登録すると、ここに候補が表示されます。'));
+    matchCard.append(el('p', 'meta', '候補表示は分類の一致だけによる参考情報です。性状・数量・時期・法令上の区分・必要な許可は当事者間で個別に確認してください。'));
   };
   draw();
   const form = el('form', 'form');
@@ -468,16 +603,20 @@ function renderRegister(): void {
   const category = el('select', 'input');
   for (const c of CATEGORIES) { const opt = el('option', '', c); opt.value = c; category.append(opt); }
   const quantity = el('input', 'input'); quantity.placeholder = '数量・単位（例：10kg）';
+  const pref = el('select', 'input');
+  pref.setAttribute('aria-label', '都道府県');
+  const prefNone = el('option', '', '都道府県：未選択'); prefNone.value = ''; pref.append(prefNone);
+  for (const p of PREFECTURES) { const opt = el('option', '', p); opt.value = p; pref.append(opt); }
   const add = el('button', 'button', '登録する'); add.type = 'submit';
-  form.append(kind, title, category, quantity, add);
+  form.append(kind, title, category, quantity, pref, add);
   form.addEventListener('submit', (event) => {
     event.preventDefault();
-    items.unshift({ kind: kind.value, title: title.value.trim(), category: category.value, quantity: quantity.value.trim() });
+    items.unshift({ kind: kind.value, title: title.value.trim(), category: category.value, quantity: quantity.value.trim(), pref: pref.value });
     localStorage.setItem(key, JSON.stringify(items));
     draw();
     form.reset();
   });
-  page.append(card, form);
+  page.append(card, matchCard, form);
   root.replaceChildren(page);
 }
 
@@ -525,7 +664,7 @@ async function renderRegions(): Promise<void> {
 const SOURCES = [
   { name: '環境省 一般廃棄物処理実態調査結果（令和6年度）', url: 'https://www.env.go.jp/recycle/waste_tech/ippan/r6/index.html', note: '施設別整備状況（資源化等・リユース/リペア・粗大ごみ・焼却・保管・最終処分場・ごみ燃料化・その他の施設・し尿処理・コミュニティプラント）、都道府県別・市区町村別ごみ処理概要、令和元年度〜令和6年度の全国推移を取り込んでいます。利用条件：公共データ利用規約（第1.0版）PDL1.0。出典記載と加工表示のうえ利用しています。' },
   { name: 'OpenStreetMap', url: 'https://www.openstreetmap.org/copyright', note: 'リサイクル拠点・廃棄物中継施設・スクラップヤードを取り込んでいます。利用条件：ODbL（© OpenStreetMap contributors）。都道府県判定にはNatural Earth（パブリックドメイン）の県境を使っています。' },
-  { name: '環境省 産業廃棄物の排出及び処理状況等', url: 'https://www.env.go.jp/recycle/waste/sangyo.html', note: '公式リンクのみ。産業廃棄物の排出量・処理状況の公表資料です。表の年度表記・推計区分を確認中のため数値は未取り込みで、推測で埋めることはしません。産業廃棄物の許可業者かどうかは各都道府県・政令市の公表情報で個別に確認してください（本サイトでは許可未確認の事業者を許可業者として表示しません）。' },
+  { name: '環境省 産業廃棄物の排出・処理状況等（令和5年度実績）', url: 'https://www.env.go.jp/content/000301060.pdf', note: '種類別19品目・業種別排出量と処理状況（再生利用・減量化・最終処分）を取り込んでいます。利用条件：公共データ利用規約（第1.0版）PDL1.0。都道府県報告を産業活動指標で補正した推計値です。報道発表ページの汚泥量表記とPDF表が異なるため、合計と一致するPDF表の値を採用しています。産業廃棄物の許可業者かどうかは各都道府県・政令市の公表情報で個別に確認してください（本サイトでは許可未確認の事業者を許可業者として表示しません）。' },
   { name: '経済産業省', url: 'https://www.meti.go.jp/', note: '資源循環・産業関連統計（公式リンクのみ。取り込みは利用条件確認後に段階実装）' },
   { name: '国土交通省', url: 'https://www.mlit.go.jp/', note: '建設副産物・建設リサイクル情報（公式リンクのみ）' },
   { name: 'e-Stat', url: 'https://www.e-stat.go.jp/', note: '公的統計（公式リンクのみ）' },
@@ -566,6 +705,8 @@ function route(): void {
   else if (path.startsWith('#/points')) void renderPoints();
   else if (path.startsWith('#/stats')) void renderStats();
   else if (path.startsWith('#/cities')) void renderCities();
+  else if (path.startsWith('#/industrial')) void renderIndustrial();
+  else if (path.startsWith('#/analysis')) void renderAnalysis();
   else if (path.startsWith('#/categories')) renderCategories();
   else if (path.startsWith('#/register')) renderRegister();
   else if (path.startsWith('#/regions')) void renderRegions();
