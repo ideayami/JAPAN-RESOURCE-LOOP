@@ -64,3 +64,18 @@ test('出典・利用条件表示がある', () => {
   assert.match(main, /ODbL/);
   assert.match(main, /取得日/);
 });
+test('資源循環の全体像データがある', () => {
+  const c = JSON.parse(readFileSync(new URL('../public/data/circular.json', import.meta.url), 'utf8'));
+  assert.equal(c.indicators.length, 6);
+  assert.equal(c.foodTrend.length, 12);
+  assert.equal(c.foodTrend[11][1], 464);
+  assert.equal(c.foodBusiness.reduce((a, r) => a + r[1], 0), 231);
+  assert.equal(c.foodHousehold.reduce((a, r) => a + r[1], 0), 233);
+  assert.equal(c.pc.length, 4);
+  assert.equal(c.battery.length, 4);
+  assert.match(c.flowMeta.license, /PDL1\.0/);
+  assert.match(c.foodMeta.license, /PDL1\.0/);
+  assert.match(main, /資源循環の全体像/);
+  assert.match(main, /入口側の循環利用率/);
+  assert.match(main, /食品ロス/);
+});

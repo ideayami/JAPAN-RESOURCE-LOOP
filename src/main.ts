@@ -13,9 +13,10 @@ interface Meta { source: string; sourceUrl: string; license: string; fetchedAt: 
 type Row = Array<string | number | null>;
 interface DataFile { meta: Meta; fields: string[]; rows: Row[] }
 interface PrefStat { pref: string; population: number | null; totalWasteT: number | null; perCapitaG: number | null; directRecycleT: number | null; recycleRate: number | null; recycleRateExGroup: number | null; finalDisposalT: number | null }
-interface Summary { facilityCounts: Record<string, number>; facilityTotal: number; osmTotal: number; osmNamed: number; statsRows: number; fetchedAt: string; cityTotal?: number; trendYears?: number; industrialKt?: number; industrialKinds?: number; applianceTotalK?: number; packagingCollectedT?: number }
+interface Summary { facilityCounts: Record<string, number>; facilityTotal: number; osmTotal: number; osmNamed: number; statsRows: number; fetchedAt: string; cityTotal?: number; trendYears?: number; industrialKt?: number; industrialKinds?: number; applianceTotalK?: number; packagingCollectedT?: number; foodLoss10kt?: number; circularInputRate?: number; smallApplianceT?: number }
 interface Recycle { applianceMeta: Meta; applianceTotalK: number; applianceItems: Row[]; applianceTrend: Row[]; appliancePref: Row[]; appliancePrefTotal: Row; packagingMeta: Meta; packaging: Row[]; packagingTotal: number[] }
 interface Entry { kind: string; title: string; category: string; quantity: string; pref?: string }
+interface Circular { flowMeta: Meta; indicators: Row[]; foodMeta: Meta; foodTrend: Row[]; foodBusiness: Row[]; foodHousehold: Row[]; foodTargets: Row[]; smallMeta: Meta; smallAppliance: Row[]; pcMeta: Meta; pc: Row[]; battery: Row[] }
 interface Industrial { meta: Meta; totalKt: number; prevTotalKt: number; flow: Record<string, number>; kinds: Row[]; industries: Row[] }
 
 const cache = new Map<string, Promise<unknown>>();
@@ -56,6 +57,7 @@ app.innerHTML = `
         <a href="#/cities">市区町村統計</a>
         <a href="#/industrial">産業廃棄物</a>
         <a href="#/recycle">家電・容器包装</a>
+        <a href="#/circular">資源循環の全体像</a>
         <a href="#/analysis">分析</a>
         <a href="#/categories">資源分類</a>
         <a href="#/register">資源登録</a>
@@ -128,6 +130,7 @@ async function renderHome(): Promise<void> {
     ['市区町村統計', '全国市区町村の排出量・リサイクル率を検索', '#/cities'],
     ['産業廃棄物統計', '種類別19品目・業種別の排出量と処理状況（令和5年度）', '#/industrial'],
     ['家電・容器包装リサイクル実績', '家電4品目の引取・再商品化と容器包装の分別収集（環境省公表）', '#/recycle'],
+    ['資源循環の全体像', '物質フロー指標・食品ロス・小型家電／パソコン／電池の公式実績', '#/circular'],
     ['分析ダッシュボード', '都道府県・市区町村ランキングと推移の変化（公表値から算出）', '#/analysis'],
     ['資源分類一覧', '余剰資材・リユース品目', '#/categories'],
     ['資源登録・マッチング補助', '提供・需要を登録し同分類の候補を表示（このブラウザ内）', '#/register'],
@@ -154,6 +157,9 @@ async function renderHome(): Promise<void> {
       [`${fmt(s.industrialKt ?? null)}千t`, '産業廃棄物 総排出量（令和5年度・推計）'],
       [`${fmt(s.applianceTotalK ?? null)}千台`, '廃家電4品目の引取台数（令和6年度・暫定集計）'],
       [`${fmt(s.packagingCollectedT ?? null)}t`, '容器包装の分別収集量（令和5年度）'],
+      [`${fmt(s.foodLoss10kt ?? null)}万t`, '食品ロス発生量（令和5年度・推計）'],
+      [`約${fmt(s.circularInputRate ?? null)}％`, '入口側の循環利用率（2023年度）'],
+      [`${fmt(s.smallApplianceT ?? null)}t`, '小型家電の回収量（令和5年度）'],
       [s.fetchedAt, 'データ取得日'],
     ];
     for (const [value, label] of items) {
@@ -538,6 +544,47 @@ async function renderRecycle(): Promise<void> {
     metaBlock(data.packagingMeta));
 }
 
+
+async function renderCircular(): Promise<void> {
+  const page = el('section', '');
+  page.append(el('h1', '', '資源循環の全体像（公式実績）'), notice(),
+    el('p', '', '日本の物質フロー指標（第五次循環型社会形成推進基本計画）、食品ロスの推計、小型家電・パソコン・小形二次電池の回収／再資源化実績です。いずれも環境省公表値で、推計値・約数はその旨を明記します。個別の事業者の許可や処理の可否を示すものではありません。'));
+  const wait = loading(page);
+  root.replaceChildren(page);
+  let data: Circular;
+  try { data = await loadJson<Circular>('data/circular.json'); } catch (err) { wait.remove(); loadError(page, err); return; }
+  wait.remove();
+  page.append(el('h2', '', '物質フロー指標と2030年度目標'),
+    el('p', 'meta', '入口・循環・出口の各断面の指標です。最新年度は指標ごとに異なります（一人当たり天然資源消費量のみ2021年度）。'));
+  page.append(simpleTable(['指標', '定義', '最新値', '最新年度', '2000年度との比較（公表）', '2030年度目標'], data.indicators));
+  page.append(csvButton('物質フロー指標を出典付きCSVで保存', 'material-flow-indicators.csv',
+    ['指標', '定義', '最新値', '最新年度', '2000年度との比較（公表）', '2030年度目標'], data.indicators, data.flowMeta),
+    metaBlock(data.flowMeta));
+  page.append(el('h2', '', '食品ロスの発生量（推計・万トン）'),
+    el('p', 'meta', '令和5年度は約464万トン（事業系約231万トン、家庭系約233万トン）で、前年度から約8万トン（約1.7％）減少しました。推計値であり、端数処理により合計と内訳の計が一致しないことがあります。'));
+  page.append(simpleTable(['年度', '計（万トン）', 'うち事業系（万トン）', 'うち家庭系（万トン）'], data.foodTrend));
+  page.append(csvButton('食品ロス推移を出典付きCSVで保存', 'food-loss-trend.csv',
+    ['年度', '計（万トン）', 'うち事業系（万トン）', 'うち家庭系（万トン）'], data.foodTrend, data.foodMeta));
+  page.append(el('h3', '', '令和5年度の内訳'));
+  page.append(simpleTable(['事業系の業種別内訳', '万トン', '割合（％・公表）'], data.foodBusiness));
+  page.append(simpleTable(['家庭系の内訳', '万トン', '割合（％・公表）'], data.foodHousehold));
+  page.append(el('h3', '', '削減目標'));
+  page.append(simpleTable(['区分', '目標', '目標量', '令和5年度の状況'], data.foodTargets), metaBlock(data.foodMeta));
+  page.append(el('h2', '', '小型家電リサイクルの回収実績'),
+    el('p', 'meta', '小型家電リサイクル法の年間回収量目標は14万トンです。令和5年度回収量86,410トンは目標に対して未達でした。認定事業者以外の適正な者で処理される分があるため、認定事業者の処理重量と全国回収量は一致しません。'));
+  page.append(simpleTable(['項目', '実績', '注記'], data.smallAppliance));
+  page.append(csvButton('小型家電実績を出典付きCSVで保存', 'small-appliance-recycle.csv',
+    ['項目', '実績', '注記'], data.smallAppliance, data.smallMeta), metaBlock(data.smallMeta));
+  page.append(el('h2', '', 'パソコン・小形二次電池の回収／再資源化（2024年度）'),
+    el('p', 'meta', '資源有効利用促進法に基づく製造等事業者の実績です。再資源化率は全品目で法令上の基準を上回っています（公表値）。'));
+  page.append(simpleTable(['パソコン品目', '回収実績', '再資源化率（％）', '法定基準（％以上）'], data.pc));
+  page.append(simpleTable(['小形二次電池', '処理量（トン）', '再資源化率（％）', '法定基準（％以上）'], data.battery));
+  page.append(csvButton('パソコン・電池実績を出典付きCSVで保存', 'pc-battery-recycle.csv',
+    ['品目', '回収実績／処理量', '再資源化率（％）', '法定基準（％以上）'],
+    [...data.pc, ...data.battery.map((r): Row => [String(r[0]), `${fmt(r[1])}トン`, r[2] ?? null, r[3] ?? null])], data.pcMeta),
+    metaBlock(data.pcMeta));
+}
+
 async function renderAnalysis(): Promise<void> {
   const page = el('section', '');
   page.append(el('h1', '', '分析ダッシュボード（公表値から算出）'), notice(),
@@ -752,6 +799,9 @@ const SOURCES = [
   { name: '環境省 産業廃棄物の排出・処理状況等（令和5年度実績）', url: 'https://www.env.go.jp/content/000301060.pdf', note: '種類別19品目・業種別排出量と処理状況（再生利用・減量化・最終処分）を取り込んでいます。利用条件：公共データ利用規約（第1.0版）PDL1.0。都道府県報告を産業活動指標で補正した推計値です。報道発表ページの汚泥量表記とPDF表が異なるため、合計と一致するPDF表の値を採用しています。産業廃棄物の許可業者かどうかは各都道府県・政令市の公表情報で個別に確認してください（本サイトでは許可未確認の事業者を許可業者として表示しません）。' },
   { name: '環境省 令和6年度における家電リサイクル実績について', url: 'https://www.env.go.jp/content/000370092.pdf', note: '廃家電4品目の引取台数（合計約1,458万台・暫定集計）、品目別の再商品化率と法定基準、令和2〜6年度の推移、都道府県別引取実績（47都道府県・単位100台）を取り込んでいます。利用条件：公共データ利用規約（第1.0版）PDL1.0。都道府県別は指定引取場所の所在地ベースで、排出地ベースではありません。' },
   { name: '環境省 令和5年度容器包装リサイクル法に基づく市町村の分別収集等の実績について', url: 'https://www.env.go.jp/press/press_04638.html', note: 'ガラス製容器・紙製容器包装・ペットボトル・プラスチック製容器包装など10品目の分別収集量・引渡量・実施市町村数・人口カバー率を取り込んでいます。利用条件：公共データ利用規約（第1.0版）PDL1.0。市町村独自処理量を含みます。' },
+  { name: '環境省 令和8年版 環境・循環型社会・生物多様性白書（物質フロー指標ほか）', url: 'https://www.env.go.jp/policy/hakusyo/r08/html/hj26020301.html', note: '第五次循環型社会形成推進基本計画の物質フロー指標6件（資源生産性・循環利用率・最終処分量など、2023年度実績と2030年度目標）、パソコン・小形二次電池の2024年度回収／再資源化実績を取り込んでいます。利用条件：公共データ利用規約（第1.0版）PDL1.0。' },
+  { name: '環境省 我が国の食品ロスの発生量の推計値（令和5年度）', url: 'https://www.env.go.jp/press/press_00002.html', note: '平成24年度〜令和5年度の食品ロス推計（令和5年度約464万トン）、事業系業種別・家庭系内訳、削減目標を取り込んでいます。利用条件：公共データ利用規約（第1.0版）PDL1.0。推計値です。' },
+  { name: '環境省・経済産業省 小型家電リサイクル小委員会資料（令和7年2月27日）', url: 'https://www.env.go.jp/council/content/03recycle03/000383081.pdf', note: '小型家電の令和4・5年度回収量（令和5年度86,410トン、市町村／直接回収の内訳）、認定事業者の処理・再生資源化実績を取り込んでいます。利用条件：公共データ利用規約（第1.0版）PDL1.0。' },
   { name: '経済産業省', url: 'https://www.meti.go.jp/', note: '資源循環・産業関連統計（公式リンクのみ。取り込みは利用条件確認後に段階実装）' },
   { name: '国土交通省', url: 'https://www.mlit.go.jp/', note: '建設副産物・建設リサイクル情報（公式リンクのみ）' },
   { name: 'e-Stat', url: 'https://www.e-stat.go.jp/', note: '公的統計（公式リンクのみ）' },
@@ -794,6 +844,7 @@ function route(): void {
   else if (path.startsWith('#/cities')) void renderCities();
   else if (path.startsWith('#/industrial')) void renderIndustrial();
   else if (path.startsWith('#/recycle')) void renderRecycle();
+  else if (path.startsWith('#/circular')) void renderCircular();
   else if (path.startsWith('#/analysis')) void renderAnalysis();
   else if (path.startsWith('#/categories')) renderCategories();
   else if (path.startsWith('#/register')) renderRegister();
